@@ -1,0 +1,62 @@
+@page "/schedule"
+@rendermode InteractiveServer
+@using PowerPlanner.Models
+@using PowerPlanner.DataAccess
+@using PowerPlanner.Services
+@inject IStorage Storage
+@inject ScheduleService ScheduleService
+
+<h3>Schedule</h3>
+
+@* Skeleton: lets you pick a day and generate a schedule.
+   The timeline (US7) and approve/reject (US8) come later. *@
+
+<div>
+    <label>Planning day <input type="date" @bind="periodStart" /></label>
+    <button class="btn btn-primary" @onclick="Generate">Generate schedule</button>
+</div>
+
+@if (schedule != null)
+{
+    <p>
+        Processes placed: @schedule.ScheduledProcesses.Count ·
+        Total cost: @schedule.TotalCostDkk().ToString("0.00") DKK ·
+        Total CO2: @schedule.TotalCo2Kg().ToString("0.00") kg
+    </p>
+
+    <table class="table">
+        <thead>
+            <tr>
+                <th>Process</th>
+                <th>Start</th>
+                <th>Status</th>
+                <th>Cost (DKK)</th>
+                <th>CO2 (kg)</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (ScheduledProcess sp in schedule.ScheduledProcesses)
+            {
+                <tr>
+                    <td>@sp.Process.Name</td>
+                    <td>@sp.StartTime().ToString("HH:mm")</td>
+                    <td>@sp.Status</td>
+                    <td>@sp.ExpectedCostDkk.ToString("0.00")</td>
+                    <td>@sp.ExpectedCo2Kg.ToString("0.00")</td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}
+
+@code {
+    private DateTime periodStart = new DateTime(2026, 1, 15);
+    private Schedule? schedule;
+
+    private void Generate()
+    {
+        List<Process> processes = Storage.LoadProcesses();
+        Weighting weighting = Storage.LoadWeighting();
+        schedule = ScheduleService.GenerateSchedule(processes, periodStart.Date, weighting);
+    }
+}
