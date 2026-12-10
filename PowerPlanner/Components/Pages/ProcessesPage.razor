@@ -1,0 +1,80 @@
+@page "/processes"
+@rendermode InteractiveServer
+@using PowerPlanner.Models
+@using PowerPlanner.DataAccess
+@inject IStorage Storage
+
+<h3>Processes</h3>
+
+@* Skeleton: shows saved processes and lets you add a new one.
+   Edit/remove (US2) and validation (US9) come later. *@
+
+<table class="table">
+    <thead>
+        <tr>
+            <th>Name</th>
+            <th>Power (kW)</th>
+            <th>Duration (h)</th>
+            <th>Earliest start</th>
+            <th>Latest finish</th>
+            <th>Slack (h)</th>
+            <th>Interruptible</th>
+        </tr>
+    </thead>
+    <tbody>
+        @foreach (Process p in processes)
+        {
+            <tr>
+                <td>@p.Name</td>
+                <td>@p.PowerDemandKw</td>
+                <td>@p.DurationHours</td>
+                <td>@p.EarliestStart.ToString("dd-MM-yyyy HH:mm")</td>
+                <td>@p.LatestFinish.ToString("dd-MM-yyyy HH:mm")</td>
+                <td>@p.SlackHours()</td>
+                <td>@(p.IsInterruptible ? "Yes" : "No")</td>
+            </tr>
+        }
+    </tbody>
+</table>
+
+<h4>Add process</h4>
+<div>
+    <label>Name <input @bind="newProcess.Name" /></label>
+    <label>Power (kW) <input type="number" @bind="newProcess.PowerDemandKw" /></label>
+    <label>Duration (h) <input type="number" @bind="newProcess.DurationHours" /></label>
+</div>
+<div>
+    <label>Earliest start <input type="datetime-local" @bind="newProcess.EarliestStart" /></label>
+    <label>Latest finish <input type="datetime-local" @bind="newProcess.LatestFinish" /></label>
+    <label>Priority <input type="number" @bind="newProcess.Priority" /></label>
+    <label><input type="checkbox" @bind="newProcess.IsInterruptible" /> Interruptible</label>
+</div>
+<button class="btn btn-primary" @onclick="AddProcess">Save process</button>
+
+@code {
+    private List<Process> processes = new List<Process>();
+    private Process newProcess = new Process();
+
+    protected override void OnInitialized()
+    {
+        processes = Storage.LoadProcesses();
+        ResetForm();
+    }
+
+    private void AddProcess()
+    {
+        processes.Add(newProcess);
+        Storage.SaveProcesses(processes);
+        ResetForm();
+    }
+
+    private void ResetForm()
+    {
+        DateTime today = DateTime.Today;
+        newProcess = new Process
+        {
+            EarliestStart = today,
+            LatestFinish = today.AddHours(24)
+        };
+    }
+}
