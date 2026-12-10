@@ -4,8 +4,19 @@ using PowerPlanner.Models;
 namespace PowerPlanner.Services;
 
 // The scheduling logic (UC2, UC3).
-// This is the skeleton: the method bodies are filled in under KAN-6 (US4), KAN-7 (US5)
-// and KAN-8 (US6), with unit tests under KAN-11.
+// KAN-6 (US4), KAN-7 (US5), KAN-8 (US6) and KAN-15 (US11).
+//
+// How it works, in short:
+//   1. Every hour in the 24-hour period gets a score between 0 and 1 from its price and CO2.
+//      Lower score = better hour to use power in.
+//   2. The processes are put in order: least slack first (processes without slack come first),
+//      and on equal slack the highest energy demand first.
+//   3. Each process is placed in the hours with the lowest total score inside its time window.
+//      If the capacity limit is on, an hour can only be used if there is power left in it.
+//      A process that cannot be placed is marked Infeasible.
+//   4. Expected cost and CO2 are calculated for every placed process.
+//
+// Assumption: the price data has one row per hour with no gaps.
 public class ScheduleService
 {
     private readonly IPriceDataSource priceDataSource;
@@ -16,7 +27,7 @@ public class ScheduleService
     }
 
     // Generates a proposed schedule for the 24 hours starting at periodStart.
-    public Schedule GenerateSchedule(List<Process> processes, DateTime periodStart, Weighting weighting)
+    public Schedule GenerateSchedule(List<Process> processes, DateTime periodStart, Weighting weighting, CapacityLimit capacityLimit)
     {
         DateTime periodEnd = periodStart.AddHours(24);
         List<PriceDataPoint> hours = priceDataSource.GetData(periodStart, periodEnd);
@@ -24,31 +35,231 @@ public class ScheduleService
         Schedule schedule = new Schedule();
         schedule.PeriodStart = periodStart;
         schedule.Weighting = weighting;
+        schedule.CapacityLimit = capacityLimit;
 
-        // TODO (US5): give every hour a score.
-        //   1. Normalize price and CO2 to 0-1 within the period (lowest = 0, highest = 1).
-        //   2. score = PriceWeight * normalized price + Co2Weight * normalized CO2. Lower is better.
+        // Step 1: a score for every hour (US5).
+        List<double> scores = CalculateHourScores(hours, weighting);
 
-        // TODO (US4): place processes without slack first, at their earliest start.
+        // Step 2: the order the processes are placed in (US4, US5).
+        List<Process> orderedProcesses = OrderProcesses(processes);
 
-        // TODO (US5): sort the other processes by energy demand, highest first, and place each one
-        //   in the block of consecutive hours with the lowest total score inside its time window.
-        //   On equal scores, choose the earliest block.
+        // How much power is already used in each hour by the processes placed so far.
+        // Only needed when the capacity limit is on.
+        double[] usedKw = new double[hours.Count];
 
-        // TODO (US11): processes whose duration is longer than their time window get status Infeasible.
+        // Step 3 and 4: place each process and calculate its cost and CO2 (US5, US6, US11).
+        foreach (Process process in orderedProcesses)
+        {
+            ScheduledProcess scheduledProcess = new ScheduledProcess();
+            scheduledProcess.Process = process;
 
-        // TODO (US6): calculate expected cost and CO2 for each placed process:
-        //   cost (DKK)  = power (kW) * price (DKK/MWh) / 1000, summed over the assigned hours
-        //   CO2 (kg)    = power (kW) * CO2 (g/kWh) / 1000, summed over the assigned hours
+            List<int> chosenHours;
+            if (process.IsInterruptible)
+            {
+                chosenHours = FindBestSeparateHours(process, hours, scores, usedKw, capacityLimit);
+            }
+            else
+            {
+                chosenHours = FindBestBlock(process, hours, scores, usedKw, capacityLimit);
+            }
+
+            if (chosenHours.Count == 0)
+            {
+                // No room for the process inside its time window (US11).
+                scheduledProcess.Status = ScheduledProcessStatus.Infeasible;
+            }
+            else
+            {
+                scheduledProcess.Status = ScheduledProcessStatus.Scheduled;
+                foreach (int i in chosenHours)
+                {
+                    scheduledProcess.AssignedHours.Add(hours[i].Timestamp);
+                    usedKw[i] += process.PowerDemandKw;
+                }
+                CalculateCostAndCo2(scheduledProcess, hours);
+            }
+
+            schedule.ScheduledProcesses.Add(scheduledProcess);
+        }
+
+        // Show the processes in the order they run. Infeasible processes have no start time and come first.
+        schedule.ScheduledProcesses = schedule.ScheduledProcesses.OrderBy(sp => sp.StartTime()).ToList();
 
         return schedule;
+    }
+
+    // Gives every hour a score between 0 and 1. Lower is better (US5, FR4).
+    // Price and CO2 are first normalized within the period: the lowest value becomes 0, the highest 1.
+    // score = PriceWeight * normalized price + Co2Weight * normalized CO2
+    public List<double> CalculateHourScores(List<PriceDataPoint> hours, Weighting weighting)
+    {
+        List<double> scores = new List<double>();
+        if (hours.Count == 0)
+        {
+            return scores;
+        }
+
+        double minPrice = hours.Min(h => h.PriceDkkPerMwh);
+        double maxPrice = hours.Max(h => h.PriceDkkPerMwh);
+        double minCo2 = hours.Min(h => h.Co2GramsPerKwh);
+        double maxCo2 = hours.Max(h => h.Co2GramsPerKwh);
+
+        foreach (PriceDataPoint hour in hours)
+        {
+            double normalizedPrice = Normalize(hour.PriceDkkPerMwh, minPrice, maxPrice);
+            double normalizedCo2 = Normalize(hour.Co2GramsPerKwh, minCo2, maxCo2);
+            double score = weighting.PriceWeight * normalizedPrice + weighting.Co2Weight * normalizedCo2;
+            scores.Add(score);
+        }
+        return scores;
+    }
+
+    // Min-max normalization. If all values are the same, every hour is equally good, so 0 is returned.
+    private double Normalize(double value, double min, double max)
+    {
+        if (max == min)
+        {
+            return 0;
+        }
+        return (value - min) / (max - min);
+    }
+
+    // Least slack first, so the processes that are hardest to move get their hours first (US4).
+    // Processes without slack therefore always come first.
+    // On equal slack, the highest energy demand goes first (US5).
+    public List<Process> OrderProcesses(List<Process> processes)
+    {
+        return processes
+            .OrderBy(p => p.SlackHours())
+            .ThenByDescending(p => p.EnergyDemandKwh())
+            .ToList();
+    }
+
+    // Finds the block of consecutive hours with the lowest total score inside the process's time window.
+    // Returns the positions (indexes) of the chosen hours, or an empty list if the process does not fit.
+    // On equal scores the earliest block wins, because we only replace the best block when a new one is strictly lower.
+    // A process without slack only fits in one block, so it is placed at its earliest start (US4).
+    public List<int> FindBestBlock(Process process, List<PriceDataPoint> hours, List<double> scores,
+        double[] usedKw, CapacityLimit capacityLimit)
+    {
+        List<int> bestBlock = new List<int>();
+        double bestScore = double.MaxValue;
+
+        for (int start = 0; start + process.DurationHours <= hours.Count; start++)
+        {
+            DateTime blockStart = hours[start].Timestamp;
+            DateTime blockEnd = blockStart.AddHours(process.DurationHours);
+
+            bool insideWindow = blockStart >= process.EarliestStart && blockEnd <= process.LatestFinish;
+            if (!insideWindow)
+            {
+                continue;
+            }
+
+            bool enoughRoom = true;
+            double blockScore = 0;
+            for (int i = start; i < start + process.DurationHours; i++)
+            {
+                if (!HasRoom(process, i, usedKw, capacityLimit))
+                {
+                    enoughRoom = false;
+                }
+                blockScore += scores[i];
+            }
+            if (!enoughRoom)
+            {
+                continue;
+            }
+
+            if (blockScore < bestScore)
+            {
+                bestScore = blockScore;
+                bestBlock = new List<int>();
+                for (int i = start; i < start + process.DurationHours; i++)
+                {
+                    bestBlock.Add(i);
+                }
+            }
+        }
+
+        return bestBlock;
+    }
+
+    // For an interruptible process (FR15): picks the hours with the lowest scores inside the time window.
+    // The hours do not have to be next to each other. On equal scores the earliest hour wins.
+    // Returns an empty list if there are not enough usable hours.
+    public List<int> FindBestSeparateHours(Process process, List<PriceDataPoint> hours, List<double> scores,
+        double[] usedKw, CapacityLimit capacityLimit)
+    {
+        List<int> usableHours = new List<int>();
+        for (int i = 0; i < hours.Count; i++)
+        {
+            DateTime hourStart = hours[i].Timestamp;
+            DateTime hourEnd = hourStart.AddHours(1);
+            bool insideWindow = hourStart >= process.EarliestStart && hourEnd <= process.LatestFinish;
+            if (insideWindow && HasRoom(process, i, usedKw, capacityLimit))
+            {
+                usableHours.Add(i);
+            }
+        }
+
+        if (process.DurationHours <= 0 || usableHours.Count < process.DurationHours)
+        {
+            return new List<int>();
+        }
+
+        // Sort by score (lowest first), then by time (earliest first), and take as many hours as needed.
+        List<int> chosen = usableHours
+            .OrderBy(i => scores[i])
+            .ThenBy(i => i)
+            .Take(process.DurationHours)
+            .OrderBy(i => i)
+            .ToList();
+
+        return chosen;
+    }
+
+    // True if the process can use hour number i without going over the capacity limit.
+    // Always true when the limit is turned off.
+    private bool HasRoom(Process process, int i, double[] usedKw, CapacityLimit capacityLimit)
+    {
+        if (!capacityLimit.IsEnabled)
+        {
+            return true;
+        }
+        return usedKw[i] + process.PowerDemandKw <= capacityLimit.MaxPowerKw;
+    }
+
+    // Expected cost and CO2 for a placed process (US6).
+    //   cost (DKK) = power (kW) * price (DKK/MWh) / 1000, summed over the assigned hours
+    //   CO2 (kg)   = power (kW) * CO2 (g/kWh) / 1000, summed over the assigned hours
+    // Example: 100 kW for 2 hours at 500 DKK/MWh and 150 g/kWh = 100 DKK and 30 kg CO2.
+    public void CalculateCostAndCo2(ScheduledProcess scheduledProcess, List<PriceDataPoint> hours)
+    {
+        double cost = 0;
+        double co2 = 0;
+        double powerKw = scheduledProcess.Process.PowerDemandKw;
+
+        foreach (DateTime assignedHour in scheduledProcess.AssignedHours)
+        {
+            PriceDataPoint? hour = hours.FirstOrDefault(h => h.Timestamp == assignedHour);
+            if (hour == null)
+            {
+                continue;
+            }
+            cost += powerKw * hour.PriceDkkPerMwh / 1000;
+            co2 += powerKw * hour.Co2GramsPerKwh / 1000;
+        }
+
+        scheduledProcess.ExpectedCostDkk = cost;
+        scheduledProcess.ExpectedCo2Kg = co2;
     }
 
     // Moves a process to a new start time if it stays inside its time window (US12).
     // Returns false if the move is not allowed.
     public bool MoveProcess(Schedule schedule, ScheduledProcess scheduledProcess, DateTime newStart)
     {
-        // TODO (US12)
+        // TODO (US12, KAN-16)
         return false;
     }
 }

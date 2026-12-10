@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="PowerPlanner.csproj" />
+  <Project Path="PowerPlanner.Tests/PowerPlanner.Tests.csproj" />
+</Solution>

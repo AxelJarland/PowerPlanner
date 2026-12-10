@@ -16,6 +16,9 @@ public class Schedule
     // The weighting the schedule was made with, stored with it (NFR15).
     public Weighting Weighting { get; set; } = new Weighting();
 
+    // The capacity limit the schedule was made with.
+    public CapacityLimit CapacityLimit { get; set; } = new CapacityLimit();
+
     public List<ScheduledProcess> ScheduledProcesses { get; set; } = new List<ScheduledProcess>();
 
     public double TotalCostDkk()

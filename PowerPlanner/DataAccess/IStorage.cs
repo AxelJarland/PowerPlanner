@@ -13,4 +13,7 @@ public interface IStorage
 
     void SaveWeighting(Weighting weighting);
     Weighting LoadWeighting();
+
+    void SaveCapacityLimit(CapacityLimit capacityLimit);
+    CapacityLimit LoadCapacityLimit();
 }
