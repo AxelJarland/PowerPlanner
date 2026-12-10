@@ -15,6 +15,13 @@
     <label>Planning day <input type="date" @bind="periodStart" /></label>
     <button class="btn btn-primary" @onclick="Generate">Generate schedule</button>
 </div>
+<div>
+    <label><input type="checkbox" @bind="capacityLimit.IsEnabled" /> Use capacity limit</label>
+    @if (capacityLimit.IsEnabled)
+    {
+        <label>Max power per hour (kW) <input type="number" @bind="capacityLimit.MaxPowerKw" /></label>
+    }
+</div>
 
 @if (schedule != null)
 {
@@ -52,11 +59,18 @@
 @code {
     private DateTime periodStart = new DateTime(2026, 1, 15);
     private Schedule? schedule;
+    private CapacityLimit capacityLimit = new CapacityLimit();
+
+    protected override void OnInitialized()
+    {
+        capacityLimit = Storage.LoadCapacityLimit();
+    }
 
     private void Generate()
     {
         List<Process> processes = Storage.LoadProcesses();
         Weighting weighting = Storage.LoadWeighting();
-        schedule = ScheduleService.GenerateSchedule(processes, periodStart.Date, weighting);
+        Storage.SaveCapacityLimit(capacityLimit);
+        schedule = ScheduleService.GenerateSchedule(processes, periodStart.Date, weighting, capacityLimit);
     }
 }

@@ -18,8 +18,6 @@ public class Process
     // The process must be finished at this time.
     public DateTime LatestFinish { get; set; }
 
-    public int Priority { get; set; }
-
     // True if the process can be split across hours that are not next to each other.
     public bool IsInterruptible { get; set; }
 

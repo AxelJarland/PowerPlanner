@@ -6,5 +6,10 @@
         <ImplicitUsings>enable</ImplicitUsings>
         <BlazorDisableThrowNavigationException>true</BlazorDisableThrowNavigationException>
     </PropertyGroup>
-
+    <ItemGroup>
+        <Compile Remove="PowerPlanner.Tests\**" />
+        <Content Remove="PowerPlanner.Tests\**" />
+        <None Remove="PowerPlanner.Tests\**" />
+        <EmbeddedResource Remove="PowerPlanner.Tests\**" />
+    </ItemGroup>
 </Project>

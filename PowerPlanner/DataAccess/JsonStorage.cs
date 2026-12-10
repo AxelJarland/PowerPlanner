@@ -46,6 +46,17 @@ public class JsonStorage : IStorage
         return Load("weighting.json", new Weighting());
     }
 
+    public void SaveCapacityLimit(CapacityLimit capacityLimit)
+    {
+        Save("capacity.json", capacityLimit);
+    }
+
+    public CapacityLimit LoadCapacityLimit()
+    {
+        // If nothing has been saved yet, the limit is turned off.
+        return Load("capacity.json", new CapacityLimit());
+    }
+
     // Writes any object to a JSON file.
     private void Save<T>(string fileName, T data)
     {
