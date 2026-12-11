@@ -6,9 +6,6 @@
 
 <h3>Processes</h3>
 
-@* Skeleton: shows saved processes and lets you add a new one.
-   Edit/remove (US2) and validation (US9) come later. *@
-
 <table class="table">
     <thead>
         <tr>
@@ -19,6 +16,7 @@
             <th>Latest finish</th>
             <th>Slack (h)</th>
             <th>Interruptible</th>
+            <th></th>
         </tr>
     </thead>
     <tbody>
@@ -32,27 +30,50 @@
                 <td>@p.LatestFinish.ToString("dd-MM-yyyy HH:mm")</td>
                 <td>@p.SlackHours()</td>
                 <td>@(p.IsInterruptible ? "Yes" : "No")</td>
+                <td>
+                    <button class="btn btn-sm btn-secondary" @onclick="() => StartEdit(p)">Edit</button>
+                    <button class="btn btn-sm btn-danger" @onclick="() => processToRemove = p">Remove</button>
+                </td>
             </tr>
         }
     </tbody>
 </table>
 
-<h4>Add process</h4>
+@* Remove only happens after the user confirms (US2). *@
+@if (processToRemove != null)
+{
+    <div class="alert alert-warning">
+        Remove "@processToRemove.Name"?
+        <button class="btn btn-sm btn-danger" @onclick="ConfirmRemove">Yes, remove</button>
+        <button class="btn btn-sm btn-secondary" @onclick="() => processToRemove = null">Cancel</button>
+    </div>
+}
+
+<h4>@(isEditing ? "Edit process" : "Add process")</h4>
 <div>
-    <label>Name <input @bind="newProcess.Name" /></label>
-    <label>Power (kW) <input type="number" @bind="newProcess.PowerDemandKw" /></label>
-    <label>Duration (h) <input type="number" @bind="newProcess.DurationHours" /></label>
+    <label>Name <input @bind="form.Name" /></label>
+    <label>Power (kW) <input type="number" @bind="form.PowerDemandKw" /></label>
+    <label>Duration (h) <input type="number" @bind="form.DurationHours" /></label>
 </div>
 <div>
-    <label>Earliest start <input type="datetime-local" @bind="newProcess.EarliestStart" /></label>
-    <label>Latest finish <input type="datetime-local" @bind="newProcess.LatestFinish" /></label>
-    <label><input type="checkbox" @bind="newProcess.IsInterruptible" /> Interruptible</label>
+    <label>Earliest start <input type="datetime-local" @bind="form.EarliestStart" /></label>
+    <label>Latest finish <input type="datetime-local" @bind="form.LatestFinish" /></label>
+    <label><input type="checkbox" @bind="form.IsInterruptible" /> Interruptible</label>
 </div>
-<button class="btn btn-primary" @onclick="AddProcess">Save process</button>
+<button class="btn btn-primary" @onclick="SaveProcess">Save process</button>
+@if (isEditing)
+{
+    <button class="btn btn-secondary" @onclick="ResetForm">Cancel</button>
+}
 
 @code {
     private List<Process> processes = new List<Process>();
-    private Process newProcess = new Process();
+
+    // The form works on a copy, so nothing in the list changes until Save is clicked.
+    private Process form = new Process();
+    private bool isEditing = false;
+
+    private Process? processToRemove;
 
     protected override void OnInitialized()
     {
@@ -60,20 +81,57 @@
         ResetForm();
     }
 
-    private void AddProcess()
+    // Copies the chosen process into the form (US2).
+    private void StartEdit(Process p)
     {
-        processes.Add(newProcess);
+        form = new Process
+        {
+            Id = p.Id,
+            Name = p.Name,
+            PowerDemandKw = p.PowerDemandKw,
+            DurationHours = p.DurationHours,
+            EarliestStart = p.EarliestStart,
+            LatestFinish = p.LatestFinish,
+            IsInterruptible = p.IsInterruptible
+        };
+        isEditing = true;
+    }
+
+    // Adds a new process, or replaces the one with the same Id when editing.
+    private void SaveProcess()
+    {
+        if (isEditing)
+        {
+            int index = processes.FindIndex(p => p.Id == form.Id);
+            processes[index] = form;
+        }
+        else
+        {
+            processes.Add(form);
+        }
+
         Storage.SaveProcesses(processes);
         ResetForm();
     }
 
+    private void ConfirmRemove()
+    {
+        if (processToRemove != null)
+        {
+            processes.Remove(processToRemove);
+            Storage.SaveProcesses(processes);
+            processToRemove = null;
+        }
+    }
+
+    // Empties the form. New processes default to the test data's first day.
     private void ResetForm()
     {
-        DateTime today = DateTime.Today;
-        newProcess = new Process
+        form = new Process
         {
-            EarliestStart = today,
-            LatestFinish = today.AddHours(24)
+            EarliestStart = new DateTime(2026, 1, 15, 0, 0, 0),
+            LatestFinish = new DateTime(2026, 1, 16, 0, 0, 0)
         };
+        isEditing = false;
     }
 }
