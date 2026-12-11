@@ -255,11 +255,32 @@ public class ScheduleService
         scheduledProcess.ExpectedCo2Kg = co2;
     }
 
-    // Moves a process to a new start time if it stays inside its time window (US12).
-    // Returns false if the move is not allowed.
+    // Moves a process to a new start time if it stays inside its time window and the planning day (US12).
+    // The process then runs in consecutive hours from the new start. Cost and CO2 are recalculated.
+    // The capacity limit is not checked here: a manual move is the planner's own decision.
+    // Returns false if the move is not allowed, and then nothing is changed.
     public bool MoveProcess(Schedule schedule, ScheduledProcess scheduledProcess, DateTime newStart)
     {
-        // TODO (US12, KAN-16)
-        return false;
+        Process process = scheduledProcess.Process;
+        DateTime newEnd = newStart.AddHours(process.DurationHours);
+        DateTime periodEnd = schedule.PeriodStart.AddHours(24);
+
+        bool insideWindow = newStart >= process.EarliestStart && newEnd <= process.LatestFinish;
+        bool insidePeriod = newStart >= schedule.PeriodStart && newEnd <= periodEnd;
+        if (!insideWindow || !insidePeriod)
+        {
+            return false;
+        }
+
+        scheduledProcess.AssignedHours = new List<DateTime>();
+        for (int i = 0; i < process.DurationHours; i++)
+        {
+            scheduledProcess.AssignedHours.Add(newStart.AddHours(i));
+        }
+        scheduledProcess.Status = ScheduledProcessStatus.Scheduled;
+
+        List<PriceDataPoint> hours = priceDataSource.GetData(schedule.PeriodStart, periodEnd);
+        CalculateCostAndCo2(scheduledProcess, hours);
+        return true;
     }
 }

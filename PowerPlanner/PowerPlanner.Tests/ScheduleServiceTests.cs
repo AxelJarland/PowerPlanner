@@ -242,4 +242,39 @@ public class ScheduleServiceTests
 
         Assert.Equal(ScheduledProcessStatus.Infeasible, Find(schedule, "A").Status);
     }
+    // ---------- Manual move (US12) ----------
+
+    [Fact]
+    public void MoveProcess_InsideWindow_MovesAndRecalculates()
+    {
+        // Hour 10 is expensive, so the algorithm will not choose it. We move the process there by hand.
+        List<PriceDataPoint> hours = FlatDay();
+        hours[10].PriceDkkPerMwh = 1000;
+        ScheduleService service = new ScheduleService(new FakePriceDataSource(hours));
+        Schedule schedule = service.GenerateSchedule(
+            new List<Process> { MakeProcess("A", 100, 1, 0, 24) }, Day, new Weighting(), new CapacityLimit());
+        ScheduledProcess a = Find(schedule, "A");
+
+        bool moved = service.MoveProcess(schedule, a, Day.AddHours(10));
+
+        Assert.True(moved);
+        Assert.Equal(Day.AddHours(10), a.StartTime());
+        Assert.Equal(100, a.ExpectedCostDkk, 3);   // 100 kW * 1000 DKK/MWh / 1000 = 100 DKK
+    }
+
+    [Fact]
+    public void MoveProcess_OutsideWindow_IsRejected()
+    {
+        // Window 06:00-12:00, 2 hours. Starting at 11:00 would end at 13:00, after the window.
+        ScheduleService service = new ScheduleService(new FakePriceDataSource(FlatDay()));
+        Schedule schedule = service.GenerateSchedule(
+            new List<Process> { MakeProcess("A", 100, 2, 6, 12) }, Day, new Weighting(), new CapacityLimit());
+        ScheduledProcess a = Find(schedule, "A");
+        DateTime oldStart = a.StartTime();
+
+        bool moved = service.MoveProcess(schedule, a, Day.AddHours(11));
+
+        Assert.False(moved);
+        Assert.Equal(oldStart, a.StartTime());
+    }
 }

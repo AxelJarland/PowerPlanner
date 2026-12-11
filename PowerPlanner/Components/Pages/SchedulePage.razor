@@ -77,6 +77,22 @@
 
     @if (schedule.Status == ScheduleStatus.Proposed)
     {
+        @* Manual move before approving (US12, UC3 extension 3a). *@
+        <div style="margin-bottom: 10px;">
+            <label>
+                Move
+                <select @bind="moveProcessId">
+                    <option value="">Choose process</option>
+                    @foreach (ScheduledProcess sp in schedule.ScheduledProcesses)
+                    {
+                        <option value="@sp.Process.Id">@sp.Process.Name</option>
+                    }
+                </select>
+            </label>
+            <label>to start hour <input type="number" min="0" max="23" @bind="moveStartHour" /></label>
+            <button class="btn btn-sm btn-secondary" @onclick="MoveSelected">Move</button>
+        </div>
+
         <button class="btn btn-success" @onclick="Approve">Approve</button>
         <button class="btn btn-outline-danger" @onclick="Reject">Reject</button>
     }
@@ -137,6 +153,10 @@ else
     private List<Schedule> approvedSchedules = new List<Schedule>();
     private string message = "";
 
+    // The process and start hour chosen in the "Move" row (US12).
+    private string moveProcessId = "";
+    private int moveStartHour = 0;
+
     protected override void OnInitialized()
     {
         capacityLimit = Storage.LoadCapacityLimit();
@@ -171,6 +191,34 @@ else
 
         List<Process> processes = Storage.LoadProcesses();
         schedule = ScheduleService.GenerateSchedule(processes, periodStart.Date, weighting, capacityLimit);
+    }
+
+    // Moves the chosen process to the chosen start hour, if it still fits in its time window (US12).
+    private void MoveSelected()
+    {
+        if (schedule == null)
+        {
+            return;
+        }
+
+        ScheduledProcess? chosen = schedule.ScheduledProcesses
+            .FirstOrDefault(sp => sp.Process.Id.ToString() == moveProcessId);
+        if (chosen == null)
+        {
+            message = "Choose a process to move.";
+            return;
+        }
+
+        DateTime newStart = schedule.PeriodStart.AddHours(moveStartHour);
+        bool moved = ScheduleService.MoveProcess(schedule, chosen, newStart);
+        if (moved)
+        {
+            message = chosen.Process.Name + " was moved to " + newStart.ToString("HH:mm") + ".";
+        }
+        else
+        {
+            message = chosen.Process.Name + " cannot start at " + newStart.ToString("HH:mm") + ", because it would run outside its time window.";
+        }
     }
 
     // Approves the schedule and saves it with its weighting and approval time (US8, NFR15).
