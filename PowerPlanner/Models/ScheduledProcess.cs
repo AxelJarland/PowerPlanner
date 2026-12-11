@@ -23,4 +23,13 @@ public class ScheduledProcess
         }
         return AssignedHours.Min();
     }
+    // The end of the last hour the process runs in. Returns DateTime.MinValue if it has no hours (infeasible).
+    public DateTime EndTime()
+    {
+        if (AssignedHours.Count == 0)
+        {
+            return DateTime.MinValue;
+        }
+        return AssignedHours.Max().AddHours(1);
+    }
 }

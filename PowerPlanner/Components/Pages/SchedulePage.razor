@@ -16,10 +16,16 @@
     <button class="btn btn-primary" @onclick="Generate">Generate schedule</button>
 </div>
 <div>
-    <label><input type="checkbox" @bind="capacityLimit.IsEnabled" /> Use capacity limit</label>
+    
+    <div>
+        <label>Price weight (%) <input type="number" min="0" max="100" @bind="priceWeightPercent"/></label>
+        <span>CO2 weight: @(100 - priceWeightPercent) %</span>
+    </div>
+
+    <label><input type="checkbox" @bind="capacityLimit.IsEnabled"/> Use capacity limit</label>
     @if (capacityLimit.IsEnabled)
     {
-        <label>Max power per hour (kW) <input type="number" @bind="capacityLimit.MaxPowerKw" /></label>
+        <label>Max power per hour (kW) <input type="number" @bind="capacityLimit.MaxPowerKw"/></label>
     }
 </div>
 
@@ -31,27 +37,46 @@
         Total CO2: @schedule.TotalCo2Kg().ToString("0.00") kg
     </p>
 
-    <table class="table">
+    <table class="table table-sm">
         <thead>
-            <tr>
-                <th>Process</th>
-                <th>Start</th>
-                <th>Status</th>
-                <th>Cost (DKK)</th>
-                <th>CO2 (kg)</th>
-            </tr>
+        <tr>
+            <th>Process</th>
+            <th>Start</th>
+            <th>End</th>
+            <th>Cost (DKK)</th>
+            <th>CO2 (kg)</th>
+            @for (int h = 0; h < 24; h++)
+            {
+                <th style="font-size: 0.7em; text-align: center;">@h.ToString("00")</th>
+            }
+        </tr>
         </thead>
         <tbody>
-            @foreach (ScheduledProcess sp in schedule.ScheduledProcesses)
-            {
-                <tr>
-                    <td>@sp.Process.Name</td>
+        @foreach (ScheduledProcess sp in schedule.ScheduledProcesses)
+        {
+            <tr>
+                <td>@sp.Process.Name</td>
+                @if (sp.Status == ScheduledProcessStatus.Infeasible)
+                {
+                    <td colspan="4" style="color: darkred;">Infeasible</td>
+                }
+                else
+                {
                     <td>@sp.StartTime().ToString("HH:mm")</td>
-                    <td>@sp.Status</td>
+                    <td>@sp.EndTime().ToString("HH:mm")</td>
                     <td>@sp.ExpectedCostDkk.ToString("0.00")</td>
                     <td>@sp.ExpectedCo2Kg.ToString("0.00")</td>
-                </tr>
-            }
+                }
+
+                @* One cell per hour. Green = the process runs in that hour (US7). *@
+                @for (int h = 0; h < 24; h++)
+                {
+                    DateTime hour = schedule.PeriodStart.AddHours(h);
+                    bool runs = sp.AssignedHours.Contains(hour);
+                    <td style="@(runs ? "background-color: #2e7d32;" : "background-color: #f1f1f1;") border: 1px solid white;"></td>
+                }
+            </tr>
+        }
         </tbody>
     </table>
 }
@@ -61,16 +86,38 @@
     private Schedule? schedule;
     private CapacityLimit capacityLimit = new CapacityLimit();
 
+    // Price weight in percent. CO2 gets the rest, so the two always add up to 100 (US13, FR14).
+    private int priceWeightPercent = 50;
+
     protected override void OnInitialized()
     {
         capacityLimit = Storage.LoadCapacityLimit();
+
+        Weighting saved = Storage.LoadWeighting();
+        priceWeightPercent = (int)Math.Round(saved.PriceWeight * 100);
     }
 
     private void Generate()
     {
-        List<Process> processes = Storage.LoadProcesses();
-        Weighting weighting = Storage.LoadWeighting();
+        // Keep the value between 0 and 100.
+        if (priceWeightPercent < 0)
+        {
+            priceWeightPercent = 0;
+        }
+        if (priceWeightPercent > 100)
+        {
+            priceWeightPercent = 100;
+        }
+
+        Weighting weighting = new Weighting
+        {
+            PriceWeight = priceWeightPercent / 100.0,
+            Co2Weight = (100 - priceWeightPercent) / 100.0
+        };
+        Storage.SaveWeighting(weighting);
         Storage.SaveCapacityLimit(capacityLimit);
+
+        List<Process> processes = Storage.LoadProcesses();
         schedule = ScheduleService.GenerateSchedule(processes, periodStart.Date, weighting, capacityLimit);
     }
 }
