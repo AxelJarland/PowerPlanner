@@ -34,4 +34,26 @@ public class Process
         int windowHours = (int)(LatestFinish - EarliestStart).TotalHours;
         return windowHours - DurationHours;
     }
+    // Checks the input and returns what is wrong. An empty list means the process is valid (US9, FR10).
+    public List<string> Validate()
+    {
+        List<string> errors = new List<string>();
+        if (Name.Trim() == "")
+        {
+            errors.Add("Name: enter a name.");
+        }
+        if (PowerDemandKw <= 0)
+        {
+            errors.Add("Power: must be more than 0 kW.");
+        }
+        if (DurationHours < 1)
+        {
+            errors.Add("Duration: must be at least 1 hour.");
+        }
+        if (LatestFinish <= EarliestStart)
+        {
+            errors.Add("Latest finish: must be after earliest start.");
+        }
+        return errors;
+    }
 }

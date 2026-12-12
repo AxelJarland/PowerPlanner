@@ -16,7 +16,7 @@ namespace PowerPlanner.Services;
 //      A process that cannot be placed is marked Infeasible.
 //   4. Expected cost and CO2 are calculated for every placed process.
 //
-// Assumption: the price data has one row per hour with no gaps.
+// Hours without price or CO2 data are never used (UC2, extension 2a).
 public class ScheduleService
 {
     private readonly IPriceDataSource priceDataSource;
@@ -151,7 +151,12 @@ public class ScheduleService
             DateTime blockEnd = blockStart.AddHours(process.DurationHours);
 
             bool insideWindow = blockStart >= process.EarliestStart && blockEnd <= process.LatestFinish;
-            if (!insideWindow)
+
+            // The last hour in the block must be exactly (duration - 1) hours after the first.
+            // If not, there is a gap in the data inside the block, and the block cannot be used.
+            bool noGap = hours[start + process.DurationHours - 1].Timestamp == blockEnd.AddHours(-1);
+
+            if (!insideWindow || !noGap)
             {
                 continue;
             }
@@ -253,6 +258,22 @@ public class ScheduleService
 
         scheduledProcess.ExpectedCostDkk = cost;
         scheduledProcess.ExpectedCo2Kg = co2;
+    }
+
+    // Returns the hours in the 24-hour period that have no price or CO2 data (US10, FR11).
+    public List<DateTime> FindMissingHours(DateTime periodStart)
+    {
+        List<PriceDataPoint> hours = priceDataSource.GetData(periodStart, periodStart.AddHours(24));
+        List<DateTime> missing = new List<DateTime>();
+        for (int h = 0; h < 24; h++)
+        {
+            DateTime hour = periodStart.AddHours(h);
+            if (!hours.Any(p => p.Timestamp == hour))
+            {
+                missing.Add(hour);
+            }
+        }
+        return missing;
     }
 
     // Moves a process to a new start time if it stays inside its time window and the planning day (US12).

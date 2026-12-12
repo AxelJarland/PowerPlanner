@@ -277,4 +277,29 @@ public class ScheduleServiceTests
         Assert.False(moved);
         Assert.Equal(oldStart, a.StartTime());
     }
+    // ---------- Validation (US9) and missing data (US10) ----------
+
+    [Fact]
+    public void Validate_LatestFinishBeforeEarliestStart_GivesError()
+    {
+        Process p = MakeProcess("A", 100, 2, 10, 8);
+
+        List<string> errors = p.Validate();
+
+        Assert.Single(errors);
+        Assert.Contains("Latest finish", errors[0]);
+    }
+
+    [Fact]
+    public void FindMissingHours_ListsHoursWithoutData()
+    {
+        // Remove 6 of the 24 hours (18:00-23:00), as in US10's acceptance criterion.
+        List<PriceDataPoint> hours = FlatDay().Take(18).ToList();
+        ScheduleService service = new ScheduleService(new FakePriceDataSource(hours));
+
+        List<DateTime> missing = service.FindMissingHours(Day);
+
+        Assert.Equal(6, missing.Count);
+        Assert.Equal(Day.AddHours(18), missing[0]);
+    }
 }

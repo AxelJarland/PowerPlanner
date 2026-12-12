@@ -26,6 +26,16 @@
 
 @if (schedule != null)
 {
+    @* Warning when price or CO2 data is missing for part of the day (US10, UC2 extension 2a). *@
+    @if (missingHours.Count > 0)
+    {
+        <div class="alert alert-warning">
+            Price or CO2 data is missing for @missingHours.Count of 24 hours:
+            @string.Join(", ", missingHours.Select(m => m.ToString("HH:mm"))).
+            Processes are only placed in hours with data.
+        </div>
+    }
+
     <p>
         Processes placed: @schedule.ScheduledProcesses.Count ·
         Total cost: @schedule.TotalCostDkk().ToString("0.00") DKK ·
@@ -153,6 +163,9 @@ else
     private List<Schedule> approvedSchedules = new List<Schedule>();
     private string message = "";
 
+    // Hours in the planning day without price or CO2 data (US10).
+    private List<DateTime> missingHours = new List<DateTime>();
+
     // The process and start hour chosen in the "Move" row (US12).
     private string moveProcessId = "";
     private int moveStartHour = 0;
@@ -191,6 +204,7 @@ else
 
         List<Process> processes = Storage.LoadProcesses();
         schedule = ScheduleService.GenerateSchedule(processes, periodStart.Date, weighting, capacityLimit);
+        missingHours = ScheduleService.FindMissingHours(periodStart.Date);
     }
 
     // Moves the chosen process to the chosen start hour, if it still fits in its time window (US12).

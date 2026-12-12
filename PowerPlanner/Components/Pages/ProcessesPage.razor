@@ -65,6 +65,15 @@
 {
     <button class="btn btn-secondary" @onclick="ResetForm">Cancel</button>
 }
+@if (errors.Count > 0)
+{
+    <div class="alert alert-danger" style="margin-top: 10px;">
+        @foreach (string e in errors)
+        {
+            <div>@e</div>
+        }
+    </div>
+}
 
 @code {
     private List<Process> processes = new List<Process>();
@@ -74,6 +83,8 @@
     private bool isEditing = false;
 
     private Process? processToRemove;
+    
+    private List<string> errors = new List<string>();
 
     protected override void OnInitialized()
     {
@@ -100,6 +111,11 @@
     // Adds a new process, or replaces the one with the same Id when editing.
     private void SaveProcess()
     {
+        errors = form.Validate();
+        if (errors.Count > 0)
+        {
+            return;
+        }
         if (isEditing)
         {
             int index = processes.FindIndex(p => p.Id == form.Id);
@@ -133,5 +149,6 @@
             LatestFinish = new DateTime(2026, 1, 16, 0, 0, 0)
         };
         isEditing = false;
+        errors = new List<string>();
     }
 }
