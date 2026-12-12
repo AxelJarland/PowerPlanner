@@ -85,6 +85,23 @@
         </tbody>
     </table>
 
+    @* Run a process immediately (US15, UC4). Works on proposed and approved schedules.
+       The dataset is historical, so the current hour is chosen by hand in the prototype. *@
+    <div style="margin-bottom: 10px;">
+        <label>
+            Run now
+            <select @bind="urgentProcessId">
+                <option value="">Choose process</option>
+                @foreach (ScheduledProcess sp in schedule.ScheduledProcesses)
+                {
+                    <option value="@sp.Process.Id">@sp.Process.Name</option>
+                }
+            </select>
+        </label>
+        <label>current hour <input type="number" min="0" max="23" @bind="currentHour" /></label>
+        <button class="btn btn-sm btn-warning" @onclick="RunNow">Run now</button>
+    </div>
+
     @if (schedule.Status == ScheduleStatus.Proposed)
     {
         @* Manual move before approving (US12, UC3 extension 3a). *@
@@ -170,6 +187,10 @@ else
     private string moveProcessId = "";
     private int moveStartHour = 0;
 
+    // The process and current hour chosen in the "Run now" row (US15).
+    private string urgentProcessId = "";
+    private int currentHour = 0;
+
     protected override void OnInitialized()
     {
         capacityLimit = Storage.LoadCapacityLimit();
@@ -235,6 +256,27 @@ else
         }
     }
 
+    // Runs the chosen process from the current hour and replans the rest (US15).
+    private void RunNow()
+    {
+        if (schedule == null)
+        {
+            return;
+        }
+
+        ScheduledProcess? chosen = schedule.ScheduledProcesses
+            .FirstOrDefault(sp => sp.Process.Id.ToString() == urgentProcessId);
+        if (chosen == null)
+        {
+            message = "Choose a process to run now.";
+            return;
+        }
+
+        DateTime now = schedule.PeriodStart.AddHours(currentHour);
+        ScheduleService.RunImmediately(schedule, chosen, now);
+        message = chosen.Process.Name + " runs from " + now.ToString("HH:mm") + ". The schedule must be approved again.";
+    }
+
     // Approves the schedule and saves it with its weighting and approval time (US8, NFR15).
     private void Approve()
     {
@@ -243,7 +285,12 @@ else
             return;
         }
         schedule.Approve();
-        approvedSchedules.Add(schedule);
+
+        // A schedule that was approved, changed with "Run now" and approved again is only listed once.
+        if (!approvedSchedules.Contains(schedule))
+        {
+            approvedSchedules.Add(schedule);
+        }
         Storage.SaveSchedules(approvedSchedules);
         message = "";
     }

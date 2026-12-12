@@ -302,4 +302,27 @@ public class ScheduleServiceTests
         Assert.Equal(6, missing.Count);
         Assert.Equal(Day.AddHours(18), missing[0]);
     }
+    // ---------- Run immediately (US15) ----------
+
+    [Fact]
+    public void RunImmediately_PlacesUrgentNowAndReplansTheRest()
+    {
+        // Limit 150 kW, two 100 kW processes. Hour 2 is cheapest, hour 20 second cheapest.
+        // Generated: A at 02:00, B at 20:00. Then B is run now at 02:00, so A no longer fits there and moves to 20:00.
+        List<PriceDataPoint> hours = FlatDay();
+        hours[2].PriceDkkPerMwh = 100;
+        hours[20].PriceDkkPerMwh = 200;
+        CapacityLimit limit = new CapacityLimit { IsEnabled = true, MaxPowerKw = 150 };
+        ScheduleService service = new ScheduleService(new FakePriceDataSource(hours));
+        Schedule schedule = service.GenerateSchedule(
+            new List<Process> { MakeProcess("A", 100, 1, 0, 24), MakeProcess("B", 100, 1, 0, 24) },
+            Day, new Weighting(), limit);
+        schedule.Approve();
+
+        service.RunImmediately(schedule, Find(schedule, "B"), Day.AddHours(2));
+
+        Assert.Equal(Day.AddHours(2), Find(schedule, "B").StartTime());
+        Assert.Equal(Day.AddHours(20), Find(schedule, "A").StartTime());
+        Assert.Equal(ScheduleStatus.Proposed, schedule.Status);
+    }
 }
