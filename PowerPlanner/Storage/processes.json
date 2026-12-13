@@ -25,5 +25,14 @@
     "EarliestStart": "2026-11-01T00:00:00",
     "LatestFinish": "2026-11-02T00:00:00",
     "IsInterruptible": false
+  },
+  {
+    "Id": "d18c4c91-06b8-4afc-8c6b-3f5001a6157d",
+    "Name": "Sausage filling",
+    "PowerDemandKw": 200,
+    "DurationHours": 1,
+    "EarliestStart": "2026-11-01T00:00:00",
+    "LatestFinish": "2026-11-02T00:00:00",
+    "IsInterruptible": false
   }
 ]
