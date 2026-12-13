@@ -10,7 +10,7 @@ public class SavingsTestResult
     public List<double> KgCo2PerMwh { get; set; } = new List<double>();
 }
 
-// KAN-12: optimized schedule vs random schedules
+// optimized schedule vs random schedules (KAN-12)
 public class SavingsTestService
 {
     private readonly IPriceDataSource priceDataSource;

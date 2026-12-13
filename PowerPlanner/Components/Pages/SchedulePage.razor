@@ -26,7 +26,7 @@
 
 @if (schedule != null)
 {
-    @* Warning when price or CO2 data is missing for part of the day (US10, UC2 extension 2a). *@
+    @* missing data warning (US10) *@
     @if (missingHours.Count > 0)
     {
         <div class="alert alert-warning">
@@ -73,7 +73,7 @@
                     <td>@sp.ExpectedCo2Kg.ToString("0.00")</td>
                 }
 
-                @* One cell per hour. Green = the process runs in that hour (US7). *@
+                @* one cell per hour, green = runs (US7) *@
                 @for (int h = 0; h < 24; h++)
                 {
                     DateTime hour = schedule.PeriodStart.AddHours(h);
@@ -85,8 +85,7 @@
         </tbody>
     </table>
 
-    @* Run a process immediately (US15, UC4). Works on proposed and approved schedules.
-       The dataset is historical, so the current hour is chosen by hand in the prototype. *@
+    @* run now (US15), dataset is historical so the current hour is picked by hand *@
     <div style="margin-bottom: 10px;">
         <label>
             Run now
@@ -104,7 +103,7 @@
 
     @if (schedule.Status == ScheduleStatus.Proposed)
     {
-        @* Manual move before approving (US12, UC3 extension 3a). *@
+        @* move before approving (US12) *@
         <div style="margin-bottom: 10px;">
             <label>
                 Move
@@ -173,21 +172,17 @@ else
     private Schedule? schedule;
     private CapacityLimit capacityLimit = new CapacityLimit();
 
-    // Price weight in percent. CO2 gets the rest, so the two always add up to 100 (US13, FR14).
+    // co2 gets the rest so it always adds up to 100 (US13)
     private int priceWeightPercent = 50;
 
-    // Approved schedules are saved in Storage/schedules.json (NFR6, NFR15).
     private List<Schedule> approvedSchedules = new List<Schedule>();
     private string message = "";
 
-    // Hours in the planning day without price or CO2 data (US10).
     private List<DateTime> missingHours = new List<DateTime>();
 
-    // The process and start hour chosen in the "Move" row (US12).
     private string moveProcessId = "";
     private int moveStartHour = 0;
 
-    // The process and current hour chosen in the "Run now" row (US15).
     private string urgentProcessId = "";
     private int currentHour = 0;
 
@@ -205,7 +200,6 @@ else
     {
         message = "";
 
-        // Keep the value between 0 and 100.
         if (priceWeightPercent < 0)
         {
             priceWeightPercent = 0;
@@ -228,7 +222,6 @@ else
         missingHours = ScheduleService.FindMissingHours(periodStart.Date);
     }
 
-    // Moves the chosen process to the chosen start hour, if it still fits in its time window (US12).
     private void MoveSelected()
     {
         if (schedule == null)
@@ -256,7 +249,6 @@ else
         }
     }
 
-    // Runs the chosen process from the current hour and replans the rest (US15).
     private void RunNow()
     {
         if (schedule == null)
@@ -277,7 +269,6 @@ else
         message = chosen.Process.Name + " runs from " + now.ToString("HH:mm") + ". The schedule must be approved again.";
     }
 
-    // Approves the schedule and saves it with its weighting and approval time (US8, NFR15).
     private void Approve()
     {
         if (schedule == null)
@@ -286,7 +277,7 @@ else
         }
         schedule.Approve();
 
-        // A schedule that was approved, changed with "Run now" and approved again is only listed once.
+        // a schedule approved again after run now should only be listed once
         if (!approvedSchedules.Contains(schedule))
         {
             approvedSchedules.Add(schedule);
@@ -295,7 +286,7 @@ else
         message = "";
     }
 
-    // Rejects the schedule. It is discarded and not saved (UC3, extension 3b).
+    // rejected schedules are just thrown away (UC3 3b)
     private void Reject()
     {
         if (schedule == null)

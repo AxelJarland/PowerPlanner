@@ -4,15 +4,14 @@ using PowerPlanner.Services;
 
 namespace PowerPlanner.Tests;
 
-// Unit tests for the scheduling algorithm (KAN-11).
-// Every test uses a small, made-up day where the expected result can be worked out by hand.
+// unit tests for the scheduling (KAN-11), small made-up days so the answer can be worked out by hand
 public class ScheduleServiceTests
 {
     private static readonly DateTime Day = new DateTime(2026, 1, 15);
 
     // ---------- Helpers ----------
 
-    // A fake data source that returns the hours we give it, instead of reading the CSV file.
+    // fake data source so the tests dont need the csv
     private class FakePriceDataSource : IPriceDataSource
     {
         private readonly List<PriceDataPoint> data;
@@ -28,8 +27,7 @@ public class ScheduleServiceTests
         }
     }
 
-    // Makes 24 hours where every hour costs 500 DKK/MWh and has 150 g CO2/kWh,
-    // except the hours we change in the test.
+    // 24 hours at 500 DKK/MWh and 150 g/kWh, tests change the hours they need
     private static List<PriceDataPoint> FlatDay()
     {
         List<PriceDataPoint> hours = new List<PriceDataPoint>();
@@ -80,8 +78,8 @@ public class ScheduleServiceTests
     [Fact]
     public void Scores_AreNormalizedAndWeighted()
     {
-        // Prices 100, 200, 300 become 0, 0.5, 1. CO2 is the same every hour, so it becomes 0.
-        // With 50/50 weighting the scores are 0, 0.25, 0.5.
+        // prices 100, 200, 300 become 0, 0.5, 1, co2 is the same so its 0
+        // with 50/50 that gives 0, 0.25, 0.5
         List<PriceDataPoint> hours = new List<PriceDataPoint>
         {
             new PriceDataPoint { Timestamp = Day, PriceDkkPerMwh = 100, Co2GramsPerKwh = 150 },
@@ -100,7 +98,7 @@ public class ScheduleServiceTests
     [Fact]
     public void PriceOnlyWeighting_IgnoresCo2()
     {
-        // Hour 2 is cheapest, hour 5 has the lowest CO2. With 100 % price weight, hour 2 must win.
+        // hour 2 is cheapest, hour 5 cleanest, with 100 % price hour 2 should win
         List<PriceDataPoint> hours = FlatDay();
         hours[2].PriceDkkPerMwh = 100;
         hours[5].Co2GramsPerKwh = 10;
@@ -130,7 +128,7 @@ public class ScheduleServiceTests
     [Fact]
     public void EqualScores_EarliestBlockWins()
     {
-        // Every hour is the same, so the first possible block must be chosen (deterministic, NFR4).
+        // all hours equal so the first block should win (NFR4)
         Schedule schedule = Run(FlatDay(), new List<Process> { MakeProcess("A", 100, 2, 6, 20) });
 
         Assert.Equal(Day.AddHours(6), Find(schedule, "A").StartTime());
@@ -139,7 +137,7 @@ public class ScheduleServiceTests
     [Fact]
     public void ProcessWithoutSlack_IsPlacedAtEarliestStart()
     {
-        // Window 8-10 and duration 2 means no slack. Cheap hours elsewhere must not move it (US4).
+        // window 8-10 and 2 hours means no slack, cheap hours elsewhere shouldnt matter (US4)
         List<PriceDataPoint> hours = FlatDay();
         hours[1].PriceDkkPerMwh = 50;
 
@@ -151,7 +149,7 @@ public class ScheduleServiceTests
     [Fact]
     public void ProcessLongerThanWindow_IsInfeasible()
     {
-        // Duration 5 hours, but the window is only 3 hours (US11).
+        // 5 hours in a 3 hour window (US11)
         Schedule schedule = Run(FlatDay(), new List<Process> { MakeProcess("A", 100, 5, 8, 11) });
 
         ScheduledProcess a = Find(schedule, "A");
@@ -163,7 +161,7 @@ public class ScheduleServiceTests
     [Fact]
     public void InterruptibleProcess_UsesSeparateCheapHours()
     {
-        // Hours 2 and 7 are cheap but not next to each other (FR15).
+        // hours 2 and 7 are cheap but not next to each other (FR15)
         List<PriceDataPoint> hours = FlatDay();
         hours[2].PriceDkkPerMwh = 100;
         hours[7].PriceDkkPerMwh = 100;
@@ -179,8 +177,7 @@ public class ScheduleServiceTests
     [Fact]
     public void CostAndCo2_MatchHandCalculation()
     {
-        // 100 kW for 2 hours at 500 DKK/MWh and 150 g/kWh:
-        // cost = 100 * 500 / 1000 * 2 = 100 DKK, CO2 = 100 * 150 / 1000 * 2 = 30 kg.
+        // 100 kW for 2 hours at 500 DKK/MWh and 150 g/kWh = 100 DKK and 30 kg
         Schedule schedule = Run(FlatDay(), new List<Process> { MakeProcess("A", 100, 2, 0, 24) });
 
         Assert.Equal(100, Find(schedule, "A").ExpectedCostDkk, 3);
@@ -218,8 +215,8 @@ public class ScheduleServiceTests
     [Fact]
     public void CapacityLimitOn_SecondProcessMovesToNextHour()
     {
-        // Limit 500 kW: A and B (300 kW each) cannot both run at hour 3.
-        // Hour 4 is the second-cheapest hour, so B goes there.
+        // limit 500 kW, A and B are 300 kW each so they cant share hour 3
+        // hour 4 is second cheapest so B goes there
         List<PriceDataPoint> hours = FlatDay();
         hours[3].PriceDkkPerMwh = 100;
         hours[4].PriceDkkPerMwh = 200;
@@ -247,7 +244,7 @@ public class ScheduleServiceTests
     [Fact]
     public void MoveProcess_InsideWindow_MovesAndRecalculates()
     {
-        // Hour 10 is expensive, so the algorithm will not choose it. We move the process there by hand.
+        // hour 10 is expensive so we move it there by hand
         List<PriceDataPoint> hours = FlatDay();
         hours[10].PriceDkkPerMwh = 1000;
         ScheduleService service = new ScheduleService(new FakePriceDataSource(hours));
@@ -265,7 +262,7 @@ public class ScheduleServiceTests
     [Fact]
     public void MoveProcess_OutsideWindow_IsRejected()
     {
-        // Window 06:00-12:00, 2 hours. Starting at 11:00 would end at 13:00, after the window.
+        // window 06-12, starting at 11 would end at 13
         ScheduleService service = new ScheduleService(new FakePriceDataSource(FlatDay()));
         Schedule schedule = service.GenerateSchedule(
             new List<Process> { MakeProcess("A", 100, 2, 6, 12) }, Day, new Weighting(), new CapacityLimit());
@@ -293,7 +290,7 @@ public class ScheduleServiceTests
     [Fact]
     public void FindMissingHours_ListsHoursWithoutData()
     {
-        // Remove 6 of the 24 hours (18:00-23:00), as in US10's acceptance criterion.
+        // 6 of 24 hours missing (18-23), like in US10
         List<PriceDataPoint> hours = FlatDay().Take(18).ToList();
         ScheduleService service = new ScheduleService(new FakePriceDataSource(hours));
 
@@ -307,8 +304,8 @@ public class ScheduleServiceTests
     [Fact]
     public void RunImmediately_PlacesUrgentNowAndReplansTheRest()
     {
-        // Limit 150 kW, two 100 kW processes. Hour 2 is cheapest, hour 20 second cheapest.
-        // Generated: A at 02:00, B at 20:00. Then B is run now at 02:00, so A no longer fits there and moves to 20:00.
+        // limit 150 kW, two 100 kW processes, hour 2 cheapest, hour 20 second
+        // A gets 02 and B 20, then B runs now at 02 so A gets pushed to 20
         List<PriceDataPoint> hours = FlatDay();
         hours[2].PriceDkkPerMwh = 100;
         hours[20].PriceDkkPerMwh = 200;

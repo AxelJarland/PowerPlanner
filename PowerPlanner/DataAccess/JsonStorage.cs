@@ -3,7 +3,6 @@ using PowerPlanner.Models;
 
 namespace PowerPlanner.DataAccess;
 
-// Stores data as JSON files in a folder on disk.
 public class JsonStorage : IStorage
 {
     private readonly string folderPath;
@@ -42,7 +41,7 @@ public class JsonStorage : IStorage
 
     public Weighting LoadWeighting()
     {
-        // If nothing has been saved yet, the default 50/50 weighting is used.
+        // 50/50 if nothing is saved yet
         return Load("weighting.json", new Weighting());
     }
 
@@ -53,18 +52,17 @@ public class JsonStorage : IStorage
 
     public CapacityLimit LoadCapacityLimit()
     {
-        // If nothing has been saved yet, the limit is turned off.
+        // off if nothing is saved yet
         return Load("capacity.json", new CapacityLimit());
     }
 
-    // Writes any object to a JSON file.
     private void Save<T>(string fileName, T data)
     {
         string json = JsonSerializer.Serialize(data, options);
         File.WriteAllText(Path.Combine(folderPath, fileName), json);
     }
 
-    // Reads a JSON file. Returns the default value if the file does not exist yet.
+    // default value if the file doesnt exist yet
     private T Load<T>(string fileName, T defaultValue)
     {
         string path = Path.Combine(folderPath, fileName);

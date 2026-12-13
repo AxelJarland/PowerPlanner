@@ -2,7 +2,7 @@ using PowerPlanner.Models;
 
 namespace PowerPlanner.DataAccess;
 
-// Saves and loads the application's data, so it survives a restart (NFR6).
+// saved so it survives a restart (NFR6)
 public interface IStorage
 {
     void SaveProcesses(List<Process> processes);

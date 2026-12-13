@@ -3,20 +3,11 @@ using PowerPlanner.Models;
 
 namespace PowerPlanner.Services;
 
-// The scheduling logic (UC2, UC3, UC4).
-// KAN-6 (US4), KAN-7 (US5), KAN-8 (US6), KAN-15 (US11), KAN-16 (US12), KAN-18 (US15) and KAN-19 (US10).
-//
-// How it works, in short:
-//   1. Every hour in the 24-hour period gets a score between 0 and 1 from its price and CO2.
-//      Lower score = better hour to use power in.
-//   2. The processes are put in order: least slack first (processes without slack come first),
-//      and on equal slack the highest energy demand first.
-//   3. Each process is placed in the hours with the lowest total score inside its time window.
-//      If the capacity limit is on, an hour can only be used if there is power left in it.
-//      A process that cannot be placed is marked Infeasible.
-//   4. Expected cost and CO2 are calculated for every placed process.
-//
-// Hours without price or CO2 data are never used (UC2, extension 2a).
+// the scheduling logic
+// 1. every hour gets a score from price and co2, lower is better
+// 2. least slack first, then biggest energy use first
+// 3. each process goes in the lowest scoring hours in its window
+// 4. cost and co2 get calculated
 public class ScheduleService
 {
     private readonly IPriceDataSource priceDataSource;
@@ -26,7 +17,6 @@ public class ScheduleService
         this.priceDataSource = priceDataSource;
     }
 
-    // Generates a proposed schedule for the 24 hours starting at periodStart.
     public Schedule GenerateSchedule(List<Process> processes, DateTime periodStart, Weighting weighting, CapacityLimit capacityLimit)
     {
         DateTime periodEnd = periodStart.AddHours(24);
@@ -37,17 +27,13 @@ public class ScheduleService
         schedule.Weighting = weighting;
         schedule.CapacityLimit = capacityLimit;
 
-        // Step 1: a score for every hour (US5).
         List<double> scores = CalculateHourScores(hours, weighting);
 
-        // Step 2: the order the processes are placed in (US4, US5).
         List<Process> orderedProcesses = OrderProcesses(processes);
 
-        // How much power is already used in each hour by the processes placed so far.
-        // Only needed when the capacity limit is on.
+        // power already used per hour, only matters with the capacity limit on
         double[] usedKw = new double[hours.Count];
 
-        // Step 3 and 4: place each process and calculate its cost and CO2 (US5, US6, US11).
         foreach (Process process in orderedProcesses)
         {
             ScheduledProcess scheduledProcess = new ScheduledProcess();
@@ -56,15 +42,13 @@ public class ScheduleService
             schedule.ScheduledProcesses.Add(scheduledProcess);
         }
 
-        // Show the processes in the order they run. Infeasible processes have no start time and come first.
+        // sort by start time, infeasible ones end up first
         schedule.ScheduledProcesses = schedule.ScheduledProcesses.OrderBy(sp => sp.StartTime()).ToList();
 
         return schedule;
     }
 
-    // Places one process in its best hours, or marks it Infeasible if it does not fit (US5, US11).
-    // "rules" is the process whose time window is used. It is normally the process itself,
-    // but RunImmediately passes a copy with a later earliest start.
+    // rules is normally the process itself, RunImmediately passes a copy with a later earliest start
     private void PlaceProcess(ScheduledProcess scheduledProcess, Process rules, List<PriceDataPoint> hours,
         List<double> scores, double[] usedKw, CapacityLimit capacityLimit)
     {
@@ -81,7 +65,7 @@ public class ScheduleService
         scheduledProcess.AssignedHours = new List<DateTime>();
         if (chosenHours.Count == 0)
         {
-            // No room for the process inside its time window (US11).
+            // doesnt fit (US11)
             scheduledProcess.Status = ScheduledProcessStatus.Infeasible;
             scheduledProcess.ExpectedCostDkk = 0;
             scheduledProcess.ExpectedCo2Kg = 0;
@@ -97,9 +81,8 @@ public class ScheduleService
         CalculateCostAndCo2(scheduledProcess, hours);
     }
 
-    // Gives every hour a score between 0 and 1. Lower is better (US5, FR4).
-    // Price and CO2 are first normalized within the period: the lowest value becomes 0, the highest 1.
-    // score = PriceWeight * normalized price + Co2Weight * normalized CO2
+    // min-max normalised within the day, lowest = 0, highest = 1
+    // score = price weight * price + co2 weight * co2
     public List<double> CalculateHourScores(List<PriceDataPoint> hours, Weighting weighting)
     {
         List<double> scores = new List<double>();
@@ -123,7 +106,7 @@ public class ScheduleService
         return scores;
     }
 
-    // Min-max normalization. If all values are the same, every hour is equally good, so 0 is returned.
+    // all values the same means every hour is equal, so 0
     private double Normalize(double value, double min, double max)
     {
         if (max == min)
@@ -133,9 +116,6 @@ public class ScheduleService
         return (value - min) / (max - min);
     }
 
-    // Least slack first, so the processes that are hardest to move get their hours first (US4).
-    // Processes without slack therefore always come first.
-    // On equal slack, the highest energy demand goes first (US5).
     public List<Process> OrderProcesses(List<Process> processes)
     {
         return processes
@@ -144,10 +124,8 @@ public class ScheduleService
             .ToList();
     }
 
-    // Finds the block of consecutive hours with the lowest total score inside the process's time window.
-    // Returns the positions (indexes) of the chosen hours, or an empty list if the process does not fit.
-    // On equal scores the earliest block wins, because we only replace the best block when a new one is strictly lower.
-    // A process without slack only fits in one block, so it is placed at its earliest start (US4).
+    // cheapest block of hours in a row, returns indexes or empty if it doesnt fit
+    // ties go to the earliest block since we only swap on a strictly lower score
     public List<int> FindBestBlock(Process process, List<PriceDataPoint> hours, List<double> scores,
         double[] usedKw, CapacityLimit capacityLimit)
     {
@@ -161,8 +139,7 @@ public class ScheduleService
 
             bool insideWindow = blockStart >= process.EarliestStart && blockEnd <= process.LatestFinish;
 
-            // The last hour in the block must be exactly (duration - 1) hours after the first.
-            // If not, there is a gap in the data inside the block, and the block cannot be used.
+            // if the last hour isnt duration-1 hours after the first theres a gap in the data
             bool noGap = hours[start + process.DurationHours - 1].Timestamp == blockEnd.AddHours(-1);
 
             if (!insideWindow || !noGap)
@@ -199,9 +176,7 @@ public class ScheduleService
         return bestBlock;
     }
 
-    // For an interruptible process (FR15): picks the hours with the lowest scores inside the time window.
-    // The hours do not have to be next to each other. On equal scores the earliest hour wins.
-    // Returns an empty list if there are not enough usable hours.
+    // interruptible processes, cheapest single hours in the window (FR15)
     public List<int> FindBestSeparateHours(Process process, List<PriceDataPoint> hours, List<double> scores,
         double[] usedKw, CapacityLimit capacityLimit)
     {
@@ -222,7 +197,7 @@ public class ScheduleService
             return new List<int>();
         }
 
-        // Sort by score (lowest first), then by time (earliest first), and take as many hours as needed.
+        // lowest score first, ties go to the earliest hour
         List<int> chosen = usableHours
             .OrderBy(i => scores[i])
             .ThenBy(i => i)
@@ -233,8 +208,7 @@ public class ScheduleService
         return chosen;
     }
 
-    // True if the process can use hour number i without going over the capacity limit.
-    // Always true when the limit is turned off.
+    // always true when the limit is off
     private bool HasRoom(Process process, int i, double[] usedKw, CapacityLimit capacityLimit)
     {
         if (!capacityLimit.IsEnabled)
@@ -244,10 +218,7 @@ public class ScheduleService
         return usedKw[i] + process.PowerDemandKw <= capacityLimit.MaxPowerKw;
     }
 
-    // Expected cost and CO2 for a placed process (US6).
-    //   cost (DKK) = power (kW) * price (DKK/MWh) / 1000, summed over the assigned hours
-    //   CO2 (kg)   = power (kW) * CO2 (g/kWh) / 1000, summed over the assigned hours
-    // Example: 100 kW for 2 hours at 500 DKK/MWh and 150 g/kWh = 100 DKK and 30 kg CO2.
+    // cost = kW * DKK/MWh / 1000, co2 = kW * g/kWh / 1000, summed over the hours (US6)
     public void CalculateCostAndCo2(ScheduledProcess scheduledProcess, List<PriceDataPoint> hours)
     {
         double cost = 0;
@@ -269,7 +240,7 @@ public class ScheduleService
         scheduledProcess.ExpectedCo2Kg = co2;
     }
 
-    // Returns the hours in the 24-hour period that have no price or CO2 data (US10, FR11).
+    // hours with no data (US10)
     public List<DateTime> FindMissingHours(DateTime periodStart)
     {
         List<PriceDataPoint> hours = priceDataSource.GetData(periodStart, periodStart.AddHours(24));
@@ -285,10 +256,7 @@ public class ScheduleService
         return missing;
     }
 
-    // Moves a process to a new start time if it stays inside its time window and the planning day (US12).
-    // The process then runs in consecutive hours from the new start. Cost and CO2 are recalculated.
-    // The capacity limit is not checked here: a manual move is the planner's own decision.
-    // Returns false if the move is not allowed, and then nothing is changed.
+    // manual move (US12), capacity limit isnt checked since its the planners call
     public bool MoveProcess(Schedule schedule, ScheduledProcess scheduledProcess, DateTime newStart)
     {
         Process process = scheduledProcess.Process;
@@ -314,11 +282,7 @@ public class ScheduleService
         return true;
     }
 
-    // Runs a process immediately (US15, UC4).
-    //   1. The urgent process runs from "now" in consecutive hours, even outside its time window.
-    //   2. Processes that have already started (start before "now") keep their hours.
-    //   3. All other processes are placed again with the normal rules, but only in hours from "now" on.
-    //   4. The schedule goes back to Proposed, so it must be approved again.
+    // run now (US15): urgent process starts now, started ones stay, the rest gets planned again
     public void RunImmediately(Schedule schedule, ScheduledProcess urgent, DateTime now)
     {
         DateTime periodEnd = schedule.PeriodStart.AddHours(24);
@@ -326,7 +290,7 @@ public class ScheduleService
         List<double> scores = CalculateHourScores(hours, schedule.Weighting);
         double[] usedKw = new double[hours.Count];
 
-        // 1. The urgent process runs from now.
+        // runs from now, even outside its window
         urgent.AssignedHours = new List<DateTime>();
         for (int i = 0; i < urgent.Process.DurationHours; i++)
         {
@@ -340,7 +304,6 @@ public class ScheduleService
         CalculateCostAndCo2(urgent, hours);
         AddUsedPower(urgent, hours, usedKw);
 
-        // 2. Split the other processes into "already started" and "to place again".
         List<ScheduledProcess> toPlace = new List<ScheduledProcess>();
         foreach (ScheduledProcess sp in schedule.ScheduledProcesses)
         {
@@ -360,13 +323,12 @@ public class ScheduleService
             }
         }
 
-        // 3. Place the rest again, in the normal order, from now on.
         List<Process> ordered = OrderProcesses(toPlace.Select(sp => sp.Process).ToList());
         foreach (Process process in ordered)
         {
             ScheduledProcess sp = toPlace.First(x => x.Process == process);
 
-            // A copy of the process with a later earliest start, so no hours before "now" are used.
+            // copy with a later earliest start so nothing goes before now
             Process rules = new Process
             {
                 Name = process.Name,
@@ -379,13 +341,12 @@ public class ScheduleService
             PlaceProcess(sp, rules, hours, scores, usedKw, schedule.CapacityLimit);
         }
 
-        // 4. Back to Proposed: the changed schedule must be approved again.
+        // has to be approved again
         schedule.Status = ScheduleStatus.Proposed;
         schedule.ApprovedAt = null;
         schedule.ScheduledProcesses = schedule.ScheduledProcesses.OrderBy(sp => sp.StartTime()).ToList();
     }
 
-    // Adds a placed process's power to the hours it runs in, so the capacity limit can see it.
     private void AddUsedPower(ScheduledProcess sp, List<PriceDataPoint> hours, double[] usedKw)
     {
         for (int i = 0; i < hours.Count; i++)

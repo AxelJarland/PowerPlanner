@@ -3,10 +3,9 @@ using PowerPlanner.Models;
 
 namespace PowerPlanner.DataAccess;
 
-// Reads the predefined dataset from a CSV file once, at start-up (FR2).
-// Expected format (NFR14), one line per hour, first line is a header:
+// reads the csv once at start-up (FR2), format (NFR14):
 // Timestamp,PriceDkkPerMwh,Co2GramsPerKwh
-// 2026-01-15T00:00:00,412.5,98.0
+// 2026-11-01T00:00:00,1836.87,84.0
 public class FilePriceDataSource : IPriceDataSource
 {
     private readonly List<PriceDataPoint> dataPoints = new List<PriceDataPoint>();
@@ -15,7 +14,7 @@ public class FilePriceDataSource : IPriceDataSource
     {
         string[] lines = File.ReadAllLines(filePath);
 
-        // Start at 1 to skip the header line.
+        // skip the header
         for (int i = 1; i < lines.Length; i++)
         {
             string line = lines[i].Trim();
