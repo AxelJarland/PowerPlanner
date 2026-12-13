@@ -1,4 +1,4 @@
 {
-  "IsEnabled": true,
-  "MaxPowerKw": 700
+  "IsEnabled": false,
+  "MaxPowerKw": 0
 }

@@ -325,4 +325,23 @@ public class ScheduleServiceTests
         Assert.Equal(Day.AddHours(20), Find(schedule, "A").StartTime());
         Assert.Equal(ScheduleStatus.Proposed, schedule.Status);
     }
+    // ---------- Savings test (KAN-12) ----------
+
+    [Fact]
+    public void SavingsTest_PriceOnly_NeverWorseThanRandom()
+    {
+        // with 100 % price weight the optimized cost is the lowest possible, so savings are never negative
+        List<PriceDataPoint> hours = FlatDay();
+        hours[3].PriceDkkPerMwh = 100;
+        hours[15].PriceDkkPerMwh = 900;
+        FakePriceDataSource data = new FakePriceDataSource(hours);
+        SavingsTestService savings = new SavingsTestService(data, new ScheduleService(data));
+        Weighting priceOnly = new Weighting { PriceWeight = 1, Co2Weight = 0 };
+
+        SavingsTestResult result = savings.Run(
+            new List<Process> { MakeProcess("A", 100, 2, 0, 24) }, Day, 1, 50, priceOnly);
+
+        Assert.Equal(50, result.DkkPerMwh.Count);
+        Assert.All(result.DkkPerMwh, s => Assert.True(s >= 0));
+    }
 }

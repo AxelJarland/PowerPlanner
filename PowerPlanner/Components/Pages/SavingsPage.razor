@@ -1,0 +1,68 @@
+﻿@page "/savings"
+@rendermode InteractiveServer
+@using PowerPlanner.Models
+@using PowerPlanner.DataAccess
+@using PowerPlanner.Services
+@inject IStorage Storage
+@inject SavingsTestService SavingsTestService
+
+<h3>Savings test</h3>
+<p>Compares the optimized schedule with random schedules for the saved processes. Processes should be registered on the first day.</p>
+
+<div>
+    <label>First day <input type="date" @bind="firstDay" /></label>
+    <label>Days <input type="number" min="1" @bind="days" /></label>
+    <label>Random schedules per day <input type="number" min="1" @bind="runsPerDay" /></label>
+    <button class="btn btn-primary" @onclick="RunTest">Run test</button>
+</div>
+
+@if (result != null)
+{
+    @if (result.DkkPerMwh.Count == 0)
+    {
+        <p>No results. Check that there is data for the days and that some processes have slack.</p>
+    }
+    else
+    {
+        <p>Days tested: @result.DaysTested · Comparisons: @result.DkkPerMwh.Count · Weighting: price @((weighting.PriceWeight * 100).ToString("0")) % / CO2 @((weighting.Co2Weight * 100).ToString("0")) %</p>
+        <table class="table table-sm" style="width: auto;">
+            <thead>
+            <tr>
+                <th></th>
+                <th>Min</th>
+                <th>Average</th>
+                <th>Max</th>
+            </tr>
+            </thead>
+            <tbody>
+            <tr>
+                <td>Saved DKK per MWh</td>
+                <td>@result.DkkPerMwh.Min().ToString("0.0")</td>
+                <td>@result.DkkPerMwh.Average().ToString("0.0")</td>
+                <td>@result.DkkPerMwh.Max().ToString("0.0")</td>
+            </tr>
+            <tr>
+                <td>Saved kg CO2 per MWh</td>
+                <td>@result.KgCo2PerMwh.Min().ToString("0.0")</td>
+                <td>@result.KgCo2PerMwh.Average().ToString("0.0")</td>
+                <td>@result.KgCo2PerMwh.Max().ToString("0.0")</td>
+            </tr>
+            </tbody>
+        </table>
+    }
+}
+
+@code {
+    private DateTime firstDay = new DateTime(2026, 11, 1);
+    private int days = 7;
+    private int runsPerDay = 100;
+    private Weighting weighting = new Weighting();
+    private SavingsTestResult? result;
+
+    private void RunTest()
+    {
+        List<Process> processes = Storage.LoadProcesses();
+        weighting = Storage.LoadWeighting();
+        result = SavingsTestService.Run(processes, firstDay.Date, days, runsPerDay, weighting);
+    }
+}

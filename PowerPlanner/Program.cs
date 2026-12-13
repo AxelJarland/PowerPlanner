@@ -8,21 +8,16 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddRazorComponents()
     .AddInteractiveServerComponents();
 
-// ---------------- PowerPlanner services ----------------
-
-// Price and CO2 data: read once from the CSV file at start-up (FR2).
-// Replace test-prices.csv with Christoffer's real dataset when it is ready (KAN-2).
-string dataFile = Path.Combine(builder.Environment.ContentRootPath, "Data", "test-prices.csv");
+// price and CO2 data, read once at start-up
+string dataFile = Path.Combine(builder.Environment.ContentRootPath, "Data", "prices-dk1-2026-11.csv");
 builder.Services.AddSingleton<IPriceDataSource>(new FilePriceDataSource(dataFile));
 
-// Processes, schedules and weighting are stored as JSON files in the Storage folder (NFR6).
+// processes, schedules and settings are saved as JSON in the Storage folder
 string storageFolder = Path.Combine(builder.Environment.ContentRootPath, "Storage");
 builder.Services.AddSingleton<IStorage>(new JsonStorage(storageFolder));
 
-// The scheduling logic. It gets IPriceDataSource through its constructor.
 builder.Services.AddSingleton<ScheduleService>();
-
-// --------------------------------------------------------
+builder.Services.AddSingleton<SavingsTestService>();
 
 var app = builder.Build();
 
