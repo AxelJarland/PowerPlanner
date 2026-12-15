@@ -49,6 +49,13 @@
             </tr>
             </tbody>
         </table>
+
+        @* rough estimate: average saving per MWh * flexible energy per day *@
+        <p>
+            Flexible energy per day: @flexibleMwhPerDay.ToString("0.0") MWh<br />
+            Estimated saving per day: @((result.DkkPerMwh.Average() * flexibleMwhPerDay).ToString("N0")) DKK and @((result.KgCo2PerMwh.Average() * flexibleMwhPerDay).ToString("N0")) kg CO2<br />
+            Estimated saving over @result.DaysTested days: @((result.DkkPerMwh.Average() * flexibleMwhPerDay * result.DaysTested).ToString("N0")) DKK and @((result.KgCo2PerMwh.Average() * flexibleMwhPerDay * result.DaysTested).ToString("N0")) kg CO2
+        </p>
     }
 }
 
@@ -58,11 +65,15 @@
     private int runsPerDay = 100;
     private Weighting weighting = new Weighting();
     private SavingsTestResult? result;
+    private double flexibleMwhPerDay = 0;
 
     private void RunTest()
     {
         List<Process> processes = Storage.LoadProcesses();
         weighting = Storage.LoadWeighting();
         result = SavingsTestService.Run(processes, firstDay.Date, days, runsPerDay, weighting);
+
+        // only processes with slack can be moved, so only they count
+        flexibleMwhPerDay = processes.Where(p => p.SlackHours() > 0).Sum(p => p.EnergyDemandKwh()) / 1000;
     }
 }
